@@ -1,0 +1,42 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+issues:
+  # Report every finding instead of truncating repeated ones.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck and unused
+  default: standard
+  enable:
+    - bidichk       # dangerous bidirectional unicode sequences
+    - copyloopvar   # superfluous loop variable copies
+    - durationcheck # multiplication of two durations
+    - errorlint     # correct use of errors.Is/As and %w
+    - gocritic      # common mistakes and simplifications
+    - gosec         # security problems
+    - intrange      # integer ranges instead of C-style loops
+    - misspell      # common English misspellings
+    - modernize     # outdated patterns replaceable by newer Go features
+    - nilerr        # returning nil although err is not nil
+    - nolintlint    # well-formed, justified nolint directives
+    - unconvert     # unnecessary type conversions
+    - usestdlibvars # standard library constants instead of literals
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    rules:
+      # Cleanup errors and test-controlled paths / ports are irrelevant in tests.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+
+formatters:
+  enable:
+    - gofmt

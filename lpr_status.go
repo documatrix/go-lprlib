@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -51,7 +52,11 @@ func GetStatus(hostname string, port uint16, queue string, long bool, timeout ti
 		return "", &LprError{"Can't reach printer: " + err.Error()}
 	}
 
-	defer socket.Close()
+	defer func() {
+		if err := socket.Close(); err != nil {
+			logDebugf("Error closing connection to printer: %s", err)
+		}
+	}()
 
 	// Command:
 	/**
@@ -73,7 +78,11 @@ func GetStatus(hostname string, port uint16, queue string, long bool, timeout ti
 		*   contain ASCII HT control characters.
 	**/
 
-	socket.SetWriteDeadline(time.Now().Add(timeoutDuration))
+	err = socket.SetWriteDeadline(time.Now().Add(timeoutDuration))
+	if err != nil {
+		return "", &LprError{"Can't set write deadline: " + err.Error()}
+	}
+
 	// List items are not used because they only filter the output
 	command := fmt.Sprintf("%c%s\n", code, queue)
 	logDebugf("Sending command %s to printer", command)
@@ -83,15 +92,19 @@ func GetStatus(hostname string, port uint16, queue string, long bool, timeout ti
 	}
 
 	buffer := make([]byte, 4096)
-	ret := ""
+	var ret strings.Builder
 	var len int
 	for {
-		socket.SetReadDeadline(time.Now().Add(timeoutDuration))
-		len, err = socket.Read(buffer)
-		ret += string(buffer[:len])
-		logDebugf("Intermediate result: %s", ret)
+		err = socket.SetReadDeadline(time.Now().Add(timeoutDuration))
 		if err != nil {
-			if err == io.EOF {
+			return "", &LprError{"Can't set read deadline: " + err.Error()}
+		}
+
+		len, err = socket.Read(buffer)
+		ret.Write(buffer[:len])
+		logDebugf("Intermediate result: %s", ret.String())
+		if err != nil {
+			if errors.Is(err, io.EOF) {
 				break
 			} else {
 				if ignoreForcefulClose {
@@ -113,6 +126,6 @@ func GetStatus(hostname string, port uint16, queue string, long bool, timeout ti
 		}
 	}
 
-	logDebugf("Final result: %s", ret)
-	return ret, nil
+	logDebugf("Final result: %s", ret.String())
+	return ret.String(), nil
 }

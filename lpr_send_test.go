@@ -2,12 +2,13 @@ package lprlib
 
 import (
 	"fmt"
-	"io/ioutil"
 	"log"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -42,7 +43,7 @@ func TestSend(t *testing.T) {
 	require.Nil(t, err)
 
 	conn := <-lprd.FinishedConnections()
-	out, err := ioutil.ReadFile(conn.SaveName)
+	out, err := os.ReadFile(conn.SaveName)
 	require.Nil(t, err)
 	os.Remove(conn.SaveName)
 	require.Equal(t, conn.UserIdentification, "TestUser")
@@ -84,33 +85,26 @@ func TestSendWithExternalIDGeneration(t *testing.T) {
 	err = lprd.Init(port, "")
 	require.Nil(t, err)
 
-	go func() {
-		err = Send(file, "127.0.0.1", port, "raw", "TestUser1", time.Minute)
-		require.Nil(t, err)
-	}()
+	var senders sync.WaitGroup
+	for _, username := range []string{"TestUser1", "TestUser2", "TestUser3"} {
+		senders.Go(func() {
+			err := Send(file, "127.0.0.1", port, "raw", username, time.Minute)
+			assert.NoError(t, err)
+		})
 
-	time.Sleep(100 * time.Millisecond)
-
-	go func() {
-		err = Send(file, "127.0.0.1", port, "raw", "TestUser2", time.Minute)
-		require.Nil(t, err)
-	}()
-
-	time.Sleep(100 * time.Millisecond)
-
-	go func() {
-		err = Send(file, "127.0.0.1", port, "raw", "TestUser3", time.Minute)
-		require.Nil(t, err)
-	}()
+		// make sure that the connections are accepted in order
+		time.Sleep(100 * time.Millisecond)
+	}
 
 	externalIDs := make([]uint64, 3)
 
-	go func() {
+	var receiver sync.WaitGroup
+	receiver.Go(func() {
 		for conn := range lprd.FinishedConnections() {
-			out, err := ioutil.ReadFile(conn.SaveName)
-			require.Nil(t, err)
+			out, err := os.ReadFile(conn.SaveName)
+			assert.NoError(t, err)
 			os.Remove(conn.SaveName)
-			require.Equal(t, text, string(out))
+			assert.Equal(t, text, string(out))
 			switch conn.UserIdentification {
 			case "TestUser1":
 				externalIDs[0] = conn.ExternalID
@@ -122,13 +116,14 @@ func TestSendWithExternalIDGeneration(t *testing.T) {
 				panic(fmt.Errorf("Invalid UserIdentification: %q", conn.UserIdentification))
 			}
 		}
-	}()
+	})
 
-	// wait for lprd.FinishedConnections
-	time.Sleep(time.Second)
+	senders.Wait()
+
+	// Close lets running connections finish and closes the channel of finished connections afterwards
+	lprd.Close()
+	receiver.Wait()
 
 	// check order of generated external ids
 	require.EqualValues(t, []uint64{1, 2, 3}, externalIDs)
-
-	lprd.Close()
 }

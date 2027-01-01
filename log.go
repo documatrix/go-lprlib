@@ -3,45 +3,53 @@ package lprlib
 import (
 	"fmt"
 	"log"
+	"sync/atomic"
 )
 
-type Logger func(...interface{})
+type Logger func(...any)
 
+// The loggers may be replaced while daemon goroutines are logging, so they have to be accessed atomically.
 var (
-	debugLog Logger
-	errorLog Logger = log.Print
+	debugLog atomic.Pointer[Logger]
+	errorLog atomic.Pointer[Logger]
 )
 
-// SetDebugLogger sets logger as debug logging function
+func init() {
+	SetErrorLogger(log.Print)
+}
+
+// SetDebugLogger sets logger as debug logging function.
+// A nil logger disables debug logging. It is safe for concurrent use.
 func SetDebugLogger(logger Logger) {
-	debugLog = logger
+	debugLog.Store(&logger)
 }
 
-// SetErrorLogger sets logger as error logging function
+// SetErrorLogger sets logger as error logging function.
+// A nil logger disables error logging. It is safe for concurrent use.
 func SetErrorLogger(logger Logger) {
-	errorLog = logger
+	errorLog.Store(&logger)
 }
 
-func logDebug(v ...interface{}) {
-	if debugLog != nil {
-		debugLog(v...)
+func logDebug(v ...any) {
+	if logger := debugLog.Load(); logger != nil && *logger != nil {
+		(*logger)(v...)
 	}
 }
 
-func logDebugf(format string, v ...interface{}) {
-	if debugLog != nil {
-		debugLog(fmt.Sprintf(format, v...))
+func logDebugf(format string, v ...any) {
+	if logger := debugLog.Load(); logger != nil && *logger != nil {
+		(*logger)(fmt.Sprintf(format, v...))
 	}
 }
 
-func logError(v ...interface{}) {
-	if errorLog != nil {
-		errorLog(v...)
+func logError(v ...any) {
+	if logger := errorLog.Load(); logger != nil && *logger != nil {
+		(*logger)(v...)
 	}
 }
 
-func logErrorf(format string, v ...interface{}) {
-	if errorLog != nil {
-		errorLog(fmt.Sprintf(format, v...))
+func logErrorf(format string, v ...any) {
+	if logger := errorLog.Load(); logger != nil && *logger != nil {
+		(*logger)(fmt.Sprintf(format, v...))
 	}
 }

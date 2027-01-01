@@ -415,12 +415,13 @@ func (lpr *LprConnection) RunConnection() {
 
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				if lpr.Status == JobSubCommand && (!lpr.dataFileReceived && !lpr.controlFileReceived) {
+				switch {
+				case lpr.Status == JobSubCommand && (!lpr.dataFileReceived && !lpr.controlFileReceived):
 					err = fmt.Errorf("got Print job command, but the connection was closed without receiving a subcommand: %w", err)
-				} else if (lpr.dataFileReceived && lpr.controlFileReceived) || (!lpr.dataFileReceived && !lpr.controlFileReceived) {
+				case lpr.dataFileReceived == lpr.controlFileReceived:
 					logDebugf("Got error while reading command, but this is ok, because client has to close the connection: %s", err.Error())
 					err = nil
-				} else {
+				default:
 					err = fmt.Errorf("got EOF, but either control file was received (%v) or data file was received (%v): %w", lpr.controlFileReceived, lpr.dataFileReceived, err)
 				}
 			}
@@ -618,10 +619,11 @@ func (lpr *LprConnection) parseJobSubCommand(command []byte) error {
 		if err != nil {
 			return fmt.Errorf("error parsing data file size %q: %w", operands[0], err)
 		}
-		dataFileSizeU := uint64(dataFileSize)
-		if dataFileSize < 0 {
+		var dataFileSizeU uint64
+		if dataFileSize >= 0 {
+			dataFileSizeU = uint64(dataFileSize)
+		} else {
 			logErrorf("Received negative file size %s (%d)! Falling back to zero file size handling", operands[0], dataFileSize)
-			dataFileSizeU = 0
 		}
 
 		err = lpr.sendAck()
@@ -703,7 +705,7 @@ func (lpr *LprConnection) parseControlFileLine(line []byte) error {
 	case 'C':
 		lpr.ClassName, _, err = lpr.daemon.ensureUTF8(line[1:])
 		if err != nil {
-			return fmt.Errorf("invalid class name %q: %v", lpr.ClassName, err)
+			return fmt.Errorf("invalid class name %q: %w", lpr.ClassName, err)
 		}
 		logDebugf("Class name: %s", lpr.ClassName)
 
@@ -711,7 +713,7 @@ func (lpr *LprConnection) parseControlFileLine(line []byte) error {
 	case 'H':
 		lpr.Hostname, _, err = lpr.daemon.ensureUTF8(line[1:])
 		if err != nil {
-			return fmt.Errorf("invalid hostname %q: %v", lpr.Hostname, err)
+			return fmt.Errorf("invalid hostname %q: %w", lpr.Hostname, err)
 		}
 		logDebugf("Hostname: %s", lpr.Hostname)
 
@@ -727,7 +729,7 @@ func (lpr *LprConnection) parseControlFileLine(line []byte) error {
 	case 'J':
 		lpr.JobName, _, err = lpr.daemon.ensureUTF8(line[1:])
 		if err != nil {
-			return fmt.Errorf("invalid job name %q: %v", lpr.JobName, err)
+			return fmt.Errorf("invalid job name %q: %w", lpr.JobName, err)
 		}
 		logDebugf("Job name: %s", lpr.JobName)
 
@@ -743,7 +745,7 @@ func (lpr *LprConnection) parseControlFileLine(line []byte) error {
 	case 'N':
 		lpr.Filename, _, err = lpr.daemon.ensureUTF8(line[1:])
 		if err != nil {
-			return fmt.Errorf("invalid filename %q: %v", lpr.Filename, err)
+			return fmt.Errorf("invalid filename %q: %w", lpr.Filename, err)
 		}
 		logDebugf("Filename: %s", lpr.Filename)
 
@@ -751,7 +753,7 @@ func (lpr *LprConnection) parseControlFileLine(line []byte) error {
 	case 'P':
 		lpr.UserIdentification, _, err = lpr.daemon.ensureUTF8(line[1:])
 		if err != nil {
-			return fmt.Errorf("invalid user identification %q: %v", lpr.UserIdentification, err)
+			return fmt.Errorf("invalid user identification %q: %w", lpr.UserIdentification, err)
 		}
 		logDebugf("User identification: %s", lpr.UserIdentification)
 
@@ -762,7 +764,7 @@ func (lpr *LprConnection) parseControlFileLine(line []byte) error {
 	case 'T':
 		lpr.TitleText, _, err = lpr.daemon.ensureUTF8(line[1:])
 		if err != nil {
-			return fmt.Errorf("invalid title text %q: %v", lpr.TitleText, err)
+			return fmt.Errorf("invalid title text %q: %w", lpr.TitleText, err)
 		}
 		logDebugf("Title text: %s", lpr.TitleText)
 
@@ -907,6 +909,7 @@ func (lpr *LprConnection) addToFile(data []uint8) (bool, error) {
 	end := false
 
 	// Here we force the binary 0 to be there after the data (which is the sender's part of ACK)
+	//nolint:gosec // G115: data is not empty, so len(data)-1 can't be negative
 	if data[len(data)-1] == 0 && (lpr.Filesize == 0 || (lpr.processedDataBytes+uint64(len(data)-1) >= lpr.Filesize)) {
 		// This is the last block and we implicitly read the 0 byte -> cut it away...
 		data = data[:len(data)-1]
@@ -926,8 +929,10 @@ func (lpr *LprConnection) addToFile(data []uint8) (bool, error) {
 func (lpr *LprConnection) createTempFile() (*os.File, error) {
 	try := 0
 	for {
+		//nolint:gosec // G404: the name only has to be unique, O_EXCL below prevents reusing existing files
 		fileName := filepath.Join(lpr.daemon.InputFileSaveDir, strconv.FormatUint(uint64(rand.Int63()), 16))
 
+		//nolint:gosec // G304: the directory is configured by the user of the library, the name is generated
 		f, err := os.OpenFile(fileName, os.O_RDWR|os.O_CREATE|os.O_EXCL, lpr.daemon.fileMask)
 		if os.IsExist(err) {
 			if try++; try < 10000 {

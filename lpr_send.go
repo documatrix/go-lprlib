@@ -2,16 +2,18 @@ package lprlib
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
-// LprError This errordomain contains some errors wich may occur when you work with LprSend or LprDaemon
+// LprError This errordomain contains some errors which may occur when you work with LprSend or LprDaemon
 type LprError struct {
 	What string
 }
@@ -177,7 +179,7 @@ func GetIP(hostname string) (*net.IPAddr, error) {
 func (lpr *LprSend) writeByte(text []byte) (int, error) {
 	err := lpr.socket.SetDeadline(time.Now().Add(lpr.Timeout))
 	if err != nil {
-		return 0, fmt.Errorf("Error while setting deadline to %d! %s", lpr.Timeout, err)
+		return 0, fmt.Errorf("Error while setting deadline to %d! %w", lpr.Timeout, err)
 	}
 	return lpr.socket.Write(text)
 }
@@ -185,7 +187,7 @@ func (lpr *LprSend) writeByte(text []byte) (int, error) {
 func (lpr *LprSend) readByte(text []byte) (int, error) {
 	err := lpr.socket.SetDeadline(time.Now().Add(lpr.Timeout))
 	if err != nil {
-		return 0, fmt.Errorf("Error while setting deadline to %d! %s", lpr.Timeout, err)
+		return 0, fmt.Errorf("Error while setting deadline to %d! %w", lpr.Timeout, err)
 	}
 	return lpr.socket.Read(text)
 }
@@ -242,12 +244,12 @@ func (lpr *LprSend) SendConfiguration() error {
 	receiveBuffer := make([]byte, 1)
 
 	/* Create config data string */
-	var configData string
+	var configData strings.Builder
 	for i, ia := range lpr.Config {
-		configData += fmt.Sprintf("%c%s\n", i, ia)
+		fmt.Fprintf(&configData, "%c%s\n", i, ia)
 	}
 
-	if configData == "" {
+	if configData.Len() == 0 {
 		return &LprError{"CONFIG_NOT_FOUND Cannot found printer configuration"}
 	}
 
@@ -258,7 +260,7 @@ func (lpr *LprSend) SendConfiguration() error {
 	}
 
 	/* Send the server the length of the configuration */
-	configInfo := fmt.Sprintf("%c%d cfA000%s\n", 0x02, len(configData), osHostname)
+	configInfo := fmt.Sprintf("%c%d cfA000%s\n", 0x02, configData.Len(), osHostname)
 	_, err = lpr.writeString(configInfo)
 	if err != nil {
 		return &LprError{"PRINTER_ERROR: " + err.Error()}
@@ -284,13 +286,13 @@ func (lpr *LprSend) SendConfiguration() error {
 	 * Send the server the configuration
 	 * A data transmit must have a 0 byte at the ending
 	 */
-	sendBuffer := configData + "\x00"
+	sendBuffer := configData.String() + "\x00"
 
 	_, err = lpr.writeString(sendBuffer)
 	if err != nil {
 		return &LprError{"PRINTER_ERROR: " + err.Error()}
 	}
-	logDebug("Config:\n", configData)
+	logDebug("Config:\n", configData.String())
 
 	/*
 	 * Receive answer ( 0 if there wasn't an error )
@@ -403,7 +405,7 @@ func (lpr *LprSend) sendFile(reader io.Reader, fileSize int64) error {
 	for {
 		rsize, err = reader.Read(fileBuffer)
 		if err != nil {
-			if err != io.EOF {
+			if !errors.Is(err, io.EOF) {
 				return &LprError{fmt.Sprintf("Error reading from file %s: %s", lpr.inputFileName, err)}
 			}
 
@@ -460,7 +462,7 @@ func Send(file string, hostname string, port uint16, queue string, username stri
 
 	err = lpr.Init(hostname, file, port, queue, username, timeout)
 	if err != nil {
-		err = fmt.Errorf("Error initializing connection to LPR printer %s, port %d, queue: %s! %s", hostname, port, queue, err)
+		err = fmt.Errorf("Error initializing connection to LPR printer %s, port %d, queue: %s! %w", hostname, port, queue, err)
 		return
 	}
 
@@ -473,13 +475,13 @@ func Send(file string, hostname string, port uint16, queue string, username stri
 
 	err = lpr.SendConfiguration()
 	if err != nil {
-		err = fmt.Errorf("Error sending configuration to LPR printer %s, port %d, queue: %s! %s", hostname, port, queue, err)
+		err = fmt.Errorf("Error sending configuration to LPR printer %s, port %d, queue: %s! %w", hostname, port, queue, err)
 		return
 	}
 
 	err = lpr.SendFile()
 	if err != nil {
-		err = fmt.Errorf("Error sending file to LPR printer %s, port %d, queue: %s! %s", hostname, port, queue, err)
+		err = fmt.Errorf("Error sending file to LPR printer %s, port %d, queue: %s! %w", hostname, port, queue, err)
 		return
 	}
 

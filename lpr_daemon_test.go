@@ -1,10 +1,10 @@
 package lprlib
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"io/ioutil"
 	"log"
 	"os"
 	"path/filepath"
@@ -47,7 +47,7 @@ func TestDaemonSingleConnection(t *testing.T) {
 	require.Nil(t, err)
 	require.Equal(t, fs.FileMode(0600), fi.Mode().Perm())
 
-	out, err = ioutil.ReadFile(conn.SaveName)
+	out, err = os.ReadFile(conn.SaveName)
 	if err != nil {
 		t.Error(err)
 	} else {
@@ -100,7 +100,7 @@ func TestDaemonChangeFilePermission(t *testing.T) {
 	require.Nil(t, err)
 	require.Equal(t, fs.FileMode(0644), fi.Mode().Perm())
 
-	out, err = ioutil.ReadFile(conn.SaveName)
+	out, err = os.ReadFile(conn.SaveName)
 	if err != nil {
 		t.Error(err)
 	} else {
@@ -132,7 +132,7 @@ func TestDaemonLargeFileConnection(t *testing.T) {
 
 	var fbyte [10000000]byte
 
-	for byteCount := uint32(0); byteCount < 100000; byteCount++ {
+	for byteCount := range uint32(100000) {
 		fbyte[byteCount] = sbyte[byteCount%10]
 	}
 
@@ -308,7 +308,7 @@ func TestDaemonTimeout(t *testing.T) {
 	sbyte := [10]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
 
 	var fbyte [10000000]byte
-	for byteCount := uint32(0); byteCount < 100000; byteCount++ {
+	for byteCount := range uint32(100000) {
 		fbyte[byteCount] = sbyte[byteCount%10]
 	}
 
@@ -345,11 +345,13 @@ func TestDaemonTimeout(t *testing.T) {
 	conn := <-lprd.FinishedConnections()
 	require.Empty(t, conn.SaveName)
 	require.Equal(t, Error, conn.Status)
+
+	lprd.Close()
 }
 
 func TestDaemonInputFileSaveDirSetting(t *testing.T) {
 
-	inputFileSaveDir, err := ioutil.TempDir("", "")
+	inputFileSaveDir, err := os.MkdirTemp("", "")
 	require.Nil(t, err)
 
 	var lprd LprDaemon
@@ -372,7 +374,7 @@ func TestDaemonInputFileSaveDirSetting(t *testing.T) {
 
 	require.Equal(t, inputFileSaveDir, filepath.Dir(conn.SaveName))
 
-	out, err := ioutil.ReadFile(conn.SaveName)
+	out, err := os.ReadFile(conn.SaveName)
 	if err != nil {
 		t.Error(err)
 	} else {
@@ -482,7 +484,7 @@ func TestDaemonFileSize(t *testing.T) {
 
 	con = <-lprd.FinishedConnections()
 	require.Equal(t, End, con.Status)
-	out, err = ioutil.ReadFile(con.SaveName)
+	out, err = os.ReadFile(con.SaveName)
 	require.Nil(t, err)
 	err = os.Remove(con.SaveName)
 	require.Nil(t, err)
@@ -594,7 +596,7 @@ func TestDaemonSubCommandOrder(t *testing.T) {
 
 	con := <-lprd.FinishedConnections()
 	require.Equal(t, End, con.Status)
-	out, err = ioutil.ReadFile(con.SaveName)
+	out, err = os.ReadFile(con.SaveName)
 	require.Nil(t, err)
 	err = os.Remove(con.SaveName)
 	require.Nil(t, err)
@@ -719,7 +721,7 @@ func TestDaemonMustNotCloseConnection(t *testing.T) {
 	one := make([]byte, 1)
 	lprs.socket.SetReadDeadline(time.Now().Add(1 * time.Second))
 
-	if _, err := lprs.socket.Read(one); err == io.EOF {
+	if _, err := lprs.socket.Read(one); errors.Is(err, io.EOF) {
 		t.Error("Daemon closed the connection")
 	}
 
@@ -728,7 +730,7 @@ func TestDaemonMustNotCloseConnection(t *testing.T) {
 
 	con := <-lprd.FinishedConnections()
 	require.Equal(t, End, con.Status)
-	out, err = ioutil.ReadFile(con.SaveName)
+	out, err = os.ReadFile(con.SaveName)
 	require.Nil(t, err)
 	err = os.Remove(con.SaveName)
 	require.Nil(t, err)
@@ -853,7 +855,7 @@ func customSendFunc(configPrefix string, file string, hostname string, port uint
 
 	err = lpr.Init(hostname, file, port, queue, username, timeout)
 	if err != nil {
-		err = fmt.Errorf("Error initializing connection to LPR printer %s, port %d, queue: %s! %s", hostname, port, queue, err)
+		err = fmt.Errorf("Error initializing connection to LPR printer %s, port %d, queue: %s! %w", hostname, port, queue, err)
 		return
 	}
 
@@ -866,13 +868,13 @@ func customSendFunc(configPrefix string, file string, hostname string, port uint
 
 	err = customSendConfiguration(lpr, configPrefix)
 	if err != nil {
-		err = fmt.Errorf("Error sending configuration to LPR printer %s, port %d, queue: %s! %s", hostname, port, queue, err)
+		err = fmt.Errorf("Error sending configuration to LPR printer %s, port %d, queue: %s! %w", hostname, port, queue, err)
 		return
 	}
 
 	err = lpr.SendFile()
 	if err != nil {
-		err = fmt.Errorf("Error sending file to LPR printer %s, port %d, queue: %s! %s", hostname, port, queue, err)
+		err = fmt.Errorf("Error sending file to LPR printer %s, port %d, queue: %s! %w", hostname, port, queue, err)
 		return
 	}
 
