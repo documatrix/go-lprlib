@@ -1,10 +1,10 @@
 module github.com/documatrix/go-lprlib
 
-go 1.25
+go 1.25.0
 
 require (
 	github.com/stretchr/testify v1.8.0
-	golang.org/x/text v0.31.0
+	golang.org/x/text v0.39.0
 )
 
 require (
